@@ -2,8 +2,8 @@
 
 Hands-free trigger for [OpenWhispr](https://github.com/OpenWhispr/openwhispr).
 Say "OK Claude", talk, stop talking: Claude Desktop comes to the front,
-OpenWhispr records and cleans up, and the text lands in Claude's input. End
-with "send it" and it is sent too.
+OpenWhispr records, cleans up and pastes into Claude's input. Sending is
+left to you.
 
 openWakeWord listens for the wake word. On a match the daemon raises the
 Claude Desktop window through a one-shot KWin script, runs
@@ -11,10 +11,6 @@ Claude Desktop window through a one-shot KWin script, runs
 runs `--stop-dictation` once you have been quiet for `silence` seconds
 (`--cancel-dictation` if you never started talking). Both programs read the
 microphone at the same time through PipeWire.
-
-OpenWhispr then copies the cleaned-up text. The daemon reads it through
-Klipper, removes a trailing send word, raises Claude again, pastes with
-Ctrl+V through ydotool and presses Enter if the send word was there.
 
 ## Setup
 
@@ -24,10 +20,9 @@ journalctl --user -u openwhispr-wakeword -f
 ```
 
 OpenWhispr itself has to be running (its tray is enough), with auto-paste
-turned off in its settings so that it only copies to the clipboard. Left on,
-OpenWhispr pastes through its own RemoteDesktop portal helper, which KDE
-reports as "Remote Control Started" from an unidentifiable application, and
-the text arrives twice. Klipper has to be running too. Pasting and the
+on. On KDE it pastes through the RemoteDesktop portal, which Plasma
+announces as "Remote Control Started" from an unidentifiable application;
+that notice comes from OpenWhispr, not from this daemon. Pasting and the
 Enter key go through ydotool, which needs write access to `/dev/uinput`;
 the `uaccess` udev rules that KDE Connect and others ship cover the active
 session, otherwise join the `input` group.
@@ -37,6 +32,10 @@ Copy `/usr/share/doc/openwhispr-wakeword/config.toml.example` to
 thresholds, then restart the service. `openwhispr-wakeword -n -v` prints
 every score above 0.1 and logs triggers without acting on them, which is how
 to pick a threshold.
+
+Everything the daemon does goes through supported interfaces: OpenWhispr's
+D-Bus control methods (`--start-dictation`, `--stop-dictation`,
+`--cancel-dictation`) and KWin scripting.
 
 `execute.onnx` is installed but not enabled. It is meant to press Enter on
 "Execute", but it scored background noise higher than the spoken word, and a

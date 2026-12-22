@@ -14,7 +14,6 @@ pkgbase = openwhispr-wakeword
 	depends = ydotool
 	depends = qt6-tools
 	depends = kwin
-	depends = plasma-workspace
 	optdepends = openwhispr: the dictation app this triggers
 	optdepends = libnotify: notification when muting and unmuting
 	source = ok_claude-1339e89.onnx::https://raw.githubusercontent.com/Eumaios1212/voice-to-claude/1339e891f74c0be949b02dfcd8d8b66b6bcd0870/models/ok_claude.onnx

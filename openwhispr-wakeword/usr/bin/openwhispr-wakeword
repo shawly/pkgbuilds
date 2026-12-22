@@ -2,13 +2,10 @@
 """Start OpenWhispr dictation with a spoken wake word.
 
 Listens on a PipeWire/PulseAudio source with openWakeWord. On a dictation
-trigger it raises the target window (Claude Desktop by default), starts
-OpenWhispr dictation, and stops it once Silero VAD hears the speaker stop.
-With paste mode "daemon", OpenWhispr only copies the text; the daemon then
-strips a trailing send word ("send it"), pastes with ydotool and presses
-Enter if the send word was there. Pasting through ydotool keeps OpenWhispr's
-RemoteDesktop-portal paste helper, and KDE's "Remote Control Started"
-notice, out of it.
+trigger it raises the target window (Claude Desktop by default) through a
+KWin script, starts OpenWhispr dictation over its D-Bus interface, and stops
+it once Silero VAD hears the speaker stop. OpenWhispr transcribes, cleans up
+and pastes as it always does.
 
 SIGUSR1 mutes and unmutes. Audio is still read while muted, so nothing
 queues up, but no model sees it.
@@ -18,7 +15,6 @@ import argparse
 import json
 import logging
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -40,10 +36,8 @@ TOGGLE_FLAGS = {
     "translation": "--toggle-translation",
 }
 ACTIONS = set(TOGGLE_FLAGS) | {"dictation", "enter"}
-PASTE_MODES = {"daemon", "openwhispr"}
-
-# Linux input keycodes; ydotool 1.x takes these, not key names.
-KEY_ENTER, KEY_LEFTCTRL, KEY_V = 28, 29, 47
+# Linux input keycode; ydotool 1.x takes these, not key names.
+KEY_ENTER = 28
 
 DEFAULTS = {
     "audio": {
@@ -57,18 +51,6 @@ DEFAULTS = {
         # KWin resourceClass of the window to raise before dictating; empty
         # leaves focus alone. Claude Desktop is com.anthropic.Claude.
         "resource_class": "com.anthropic.Claude",
-    },
-    "paste": {
-        # "daemon": OpenWhispr's auto-paste must be off; the daemon reads the
-        # clipboard through Klipper, handles send words and pastes itself.
-        # "openwhispr": OpenWhispr pastes; send words do nothing.
-        "mode": "daemon",
-        # A dictation ending in one of these is sent: the words are removed
-        # and Enter is pressed after the paste. Case and trailing punctuation
-        # are ignored.
-        "send_words": ["send it"],
-        # How long to wait for OpenWhispr to transcribe and copy.
-        "timeout": 30.0,
     },
     "listen": {
         # Silero speech probability that counts as talking.
@@ -98,17 +80,6 @@ DEFAULTS = {
 log = logging.getLogger("openwhispr-wakeword")
 
 
-def split_send_word(text: str, words: list[str]) -> tuple[str, bool]:
-    """Return text without a trailing send word, and whether one was there."""
-    for word in words:
-        body = r"\s+".join(re.escape(part) for part in word.split())
-        # Eat a comma before the send word but keep a full stop: "Fix it. Send it." -> "Fix it."
-        m = re.search(r"[\s,;:-]*\b" + body + r"\b[\s.!?]*$", text, re.IGNORECASE)
-        if m:
-            return text[:m.start()], True
-    return text, False
-
-
 def load_config(path: Path) -> dict:
     cfg = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
     if path.is_file():
@@ -123,8 +94,6 @@ def load_config(path: Path) -> dict:
     else:
         log.info("no config at %s, using defaults", path)
 
-    if cfg["paste"]["mode"] not in PASTE_MODES:
-        raise SystemExit(f"paste.mode must be one of {sorted(PASTE_MODES)}")
     if isinstance(cfg["openwhispr"]["command"], str):
         cfg["openwhispr"]["command"] = [cfg["openwhispr"]["command"]]
 
@@ -231,18 +200,6 @@ class Daemon:
         time.sleep(0.15)
         run("org.kde.kwin.Scripting.unloadScript", name)
 
-    @staticmethod
-    def clipboard_get() -> str:
-        r = subprocess.run(["qdbus6", "org.kde.klipper", "/klipper", "getClipboardContents"],
-                           capture_output=True, text=True, timeout=5)
-        # qdbus6 ends every reply with one newline of its own.
-        return r.stdout[:-1] if r.stdout.endswith("\n") else r.stdout
-
-    @staticmethod
-    def clipboard_set(text: str):
-        subprocess.run(["qdbus6", "org.kde.klipper", "/klipper", "setClipboardContents", text],
-                       stdout=subprocess.DEVNULL, timeout=5)
-
     def wait_for_speech_end(self) -> bool:
         """Block until the speaker stops; False if nobody spoke at all."""
         lc = self.cfg["listen"]
@@ -275,46 +232,13 @@ class Daemon:
                 log.info("hit max_length %.0fs", lc["max_length"])
                 return True
 
-    def wait_for_transcript(self, before: str) -> str | None:
-        """Poll the clipboard until OpenWhispr's copy lands and settles."""
-        deadline = time.monotonic() + self.cfg["paste"]["timeout"]
-        last = before
-        while time.monotonic() < deadline:
-            time.sleep(0.15)
-            now = self.clipboard_get()
-            if now != before and now == last:
-                return now
-            last = now
-        return None
-
     def dictate(self):
-        daemon_paste = self.cfg["paste"]["mode"] == "daemon"
         self.focus_window()
-        before = self.clipboard_get() if daemon_paste else ""
         self.openwhispr("--start-dictation")
-        if not self.wait_for_speech_end():
+        if self.wait_for_speech_end():
+            self.openwhispr("--stop-dictation")
+        else:
             self.openwhispr("--cancel-dictation")
-            return
-        self.openwhispr("--stop-dictation")
-        if not daemon_paste:
-            return
-
-        text = self.wait_for_transcript(before)
-        if text is None:
-            log.warning("no transcript on the clipboard within %.0fs", self.cfg["paste"]["timeout"])
-            return
-        text, send = split_send_word(text, self.cfg["paste"]["send_words"])
-        text = text.strip()
-        log.info("transcript %d chars%s", len(text), ", sending" if send else "")
-        # Focus again: the user may have clicked elsewhere while it transcribed.
-        self.focus_window()
-        if text:
-            self.clipboard_set(text)
-            time.sleep(0.1)
-            self.keys(KEY_LEFTCTRL, KEY_V)
-        if send:
-            time.sleep(0.25)
-            self.keys(KEY_ENTER)
 
     def toggle_mode(self, mode: str):
         self.focus_window()

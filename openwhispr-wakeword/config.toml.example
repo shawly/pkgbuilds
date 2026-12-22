@@ -13,20 +13,9 @@ source = ""
 command = ["openwhispr"]
 
 [focus]
-# KWin resourceClass of the window raised before dictating and before the
-# paste; empty leaves focus alone.
+# KWin resourceClass of the window raised before dictating, so OpenWhispr
+# pastes into it; empty leaves focus alone.
 resource_class = "com.anthropic.Claude"
-
-[paste]
-# "daemon" needs OpenWhispr's auto-paste turned off: OpenWhispr copies, the
-# daemon pastes with ydotool. "openwhispr" lets OpenWhispr paste through its
-# RemoteDesktop portal helper, which KDE announces as "Remote Control
-# Started", and ignores send_words.
-mode = "daemon"
-# End a dictation with one of these to have it sent: the words are removed
-# and Enter follows the paste.
-send_words = ["send it"]
-timeout = 30.0           # seconds to wait for OpenWhispr's transcript
 
 [listen]
 speech_threshold = 0.5   # Silero speech probability that counts as talking
