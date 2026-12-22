@@ -8,7 +8,7 @@ import tarfile
 from collections import defaultdict
 import networkx as nx
 
-from pkgmeta import get_pkg_info
+from pkgmeta import dep_name, get_pkg_info
 
 def build_graph(repo_root):
     G = nx.DiGraph()
@@ -49,6 +49,8 @@ def build_graph(repo_root):
     # 3. Add edges
     for folder, deps in dir_deps_map.items():
         for dep in deps:
+            # 'libconcord=1.5' must still match the libconcord folder.
+            dep = dep_name(dep)
             if dep in pkg_to_dir:
                 provider_folder = pkg_to_dir[dep]
                 if provider_folder != folder:
