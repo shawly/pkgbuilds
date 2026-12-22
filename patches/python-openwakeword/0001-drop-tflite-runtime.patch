@@ -1,0 +1,26 @@
+diff --git a/.SRCINFO b/.SRCINFO
+index 45e807b..d495566 100644
+--- a/.SRCINFO
++++ b/.SRCINFO
+@@ -11,7 +11,7 @@ pkgbase = python-openwakeword
+ 	makedepends = python-setuptools
+ 	depends = python
+ 	depends = python-onnxruntime
+-	depends = python-tflite-runtime
++	depends = python-requests
+ 	depends = python-scikit-learn
+ 	depends = python-scipy
+ 	depends = speexdsp
+diff --git a/PKGBUILD b/PKGBUILD
+index ff9f6cb..8a3c1d4 100644
+--- a/PKGBUILD
++++ b/PKGBUILD
+@@ -8,7 +8,7 @@ pkgrel=2
+ arch=(any)
+ url="https://github.com/dscripka/openWakeWord"
+ license=('MIT')
+-depends=(python python-onnxruntime python-tflite-runtime python-scikit-learn python-scipy speexdsp python-tqdm)
++depends=(python python-onnxruntime python-requests python-scikit-learn python-scipy speexdsp python-tqdm)
+ makedepends=('python-build' 'python-installer' 'python-wheel' 'python-setuptools')
+ 
+ source=(https://github.com/dscripka/$_pkgname/archive/refs/tags/v$pkgver.tar.gz)

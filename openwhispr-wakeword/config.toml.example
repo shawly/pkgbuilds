@@ -1,0 +1,40 @@
+# ~/.config/openwhispr-wakeword/config.toml
+# Every key is optional; anything left out keeps the value shown here.
+
+# Seconds after any action during which no trigger fires.
+cooldown = 1.5
+
+[audio]
+# A name from `pactl list short sources`; empty means the default source.
+source = ""
+
+[openwhispr]
+# Command that reaches the running OpenWhispr; the toggle flag is appended.
+command = ["openwhispr"]
+
+[listen]
+speech_threshold = 0.5   # Silero speech probability that counts as talking
+grace = 0.4              # ignore the wake word's own tail
+min_speech = 0.3         # speech needed before silence may end the recording
+silence = 1.2            # silence that ends the recording
+no_speech_timeout = 6.0  # give up if nobody starts talking
+max_length = 120.0       # hard cap on one recording
+
+# Setting triggers replaces the whole list. action is one of dictation,
+# voice-agent, translation or enter. A trigger fires after `patience` chunks
+# of 80 ms in a row at or above `threshold`; run `openwhispr-wakeword -n -v`
+# to see your scores without anything happening. Scores are keyed by file
+# name, so two models must not share one.
+[[triggers]]
+model = "/usr/share/openwhispr-wakeword/models/ok_claude.onnx"
+threshold = 0.7
+patience = 3
+action = "dictation"
+
+# Off by default: this model scores room noise as high as the spoken word,
+# and every false hit presses Enter in whatever window has focus.
+# [[triggers]]
+# model = "/usr/share/openwhispr-wakeword/models/execute.onnx"
+# threshold = 0.8
+# patience = 3
+# action = "enter"

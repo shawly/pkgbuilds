@@ -61,3 +61,9 @@
 [submodule "wootility"]
 	path = wootility
 	url = https://aur.archlinux.org/wootility.git
+[submodule "openwhispr-bin"]
+	path = openwhispr-bin
+	url = https://aur.archlinux.org/openwhispr-bin.git
+[submodule "python-openwakeword"]
+	path = python-openwakeword
+	url = https://aur.archlinux.org/python-openwakeword.git

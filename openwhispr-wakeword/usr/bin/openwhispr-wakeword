@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Start OpenWhispr dictation with a spoken wake word.
+
+Listens on a PipeWire/PulseAudio source with openWakeWord. A trigger either
+toggles an OpenWhispr mode (dictation, voice agent, translation) and toggles
+it off again once Silero VAD hears the speaker stop, or presses Enter.
+
+SIGUSR1 mutes and unmutes. Audio is still read while muted, so nothing
+queues up, but no model sees it.
+"""
+
+import argparse
+import logging
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+import numpy as np
+
+SAMPLE_RATE = 16000
+# openWakeWord produces one embedding per 80 ms; feed it exactly that.
+CHUNK = 1280
+DATA_DIR = Path(os.environ.get("OPENWHISPR_WAKEWORD_DATA", "/usr/share/openwhispr-wakeword/models"))
+CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "openwhispr-wakeword" / "config.toml"
+
+TOGGLE_FLAGS = {
+    "dictation": "--toggle-dictation",
+    "voice-agent": "--toggle-voice-agent",
+    "translation": "--toggle-translation",
+}
+ACTIONS = set(TOGGLE_FLAGS) | {"enter"}
+
+DEFAULTS = {
+    "audio": {
+        # Empty means the default source. Use a name from `pactl list short sources`.
+        "source": "",
+    },
+    "openwhispr": {
+        "command": ["openwhispr"],
+    },
+    "listen": {
+        # Silero speech probability that counts as talking.
+        "speech_threshold": 0.5,
+        # Ignore VAD this long after the trigger, so the tail of the wake word
+        # does not count as the start of the dictation.
+        "grace": 0.4,
+        # Speech needed before silence may end the recording.
+        "min_speech": 0.3,
+        # Silence that ends the recording once speech was heard.
+        "silence": 1.2,
+        # Give up if nobody starts talking within this time.
+        "no_speech_timeout": 6.0,
+        # Hard cap on one recording.
+        "max_length": 120.0,
+    },
+    # Seconds after any action during which no trigger fires.
+    "cooldown": 1.5,
+    # Said clearly, ok_claude holds 0.85-0.90 for 4-5 chunks while room noise
+    # stays at 0. execute.onnx ships but is off: it scored room noise above
+    # the real word, and a stray Enter submits whatever has focus.
+    "triggers": [
+        {"model": str(DATA_DIR / "ok_claude.onnx"), "threshold": 0.7, "patience": 3, "action": "dictation"},
+    ],
+}
+
+log = logging.getLogger("openwhispr-wakeword")
+
+
+def load_config(path: Path) -> dict:
+    cfg = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
+    if path.is_file():
+        with path.open("rb") as fh:
+            user = tomllib.load(fh)
+        for key, value in user.items():
+            if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+                cfg[key].update(value)
+            else:
+                cfg[key] = value
+        log.info("loaded %s", path)
+    else:
+        log.info("no config at %s, using defaults", path)
+
+    if isinstance(cfg["openwhispr"]["command"], str):
+        cfg["openwhispr"]["command"] = [cfg["openwhispr"]["command"]]
+
+    for trig in cfg["triggers"]:
+        trig["model"] = str(Path(trig["model"]).expanduser())
+        trig.setdefault("threshold", 0.5)
+        trig.setdefault("patience", 1)
+        if trig.get("action") not in ACTIONS:
+            raise SystemExit(f"trigger {trig['model']}: action must be one of {sorted(ACTIONS)}")
+        if not Path(trig["model"]).is_file():
+            raise SystemExit(f"trigger model not found: {trig['model']}")
+        trig["name"] = Path(trig["model"]).stem
+    names = [t["name"] for t in cfg["triggers"]]
+    if len(set(names)) != len(names):
+        raise SystemExit("two trigger models share a file name; openWakeWord keys scores by it")
+    return cfg
+
+
+class Microphone:
+    """Raw 16 kHz mono s16le from parec, which resamples whatever the source runs at."""
+
+    def __init__(self, source: str):
+        cmd = ["parec", "--raw", "--format=s16le", f"--rate={SAMPLE_RATE}", "--channels=1",
+               "--latency-msec=40", "--client-name=openwhispr-wakeword"]
+        if source:
+            cmd.append(f"--device={source}")
+        log.info("recording from %s", source or "the default source")
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+        self.nbytes = CHUNK * 2
+
+    def read(self) -> np.ndarray:
+        buf = self.proc.stdout.read(self.nbytes)
+        if buf is None or len(buf) < self.nbytes:
+            raise RuntimeError(f"parec stopped (exit {self.proc.poll()})")
+        return np.frombuffer(buf, dtype=np.int16)
+
+    def close(self):
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+class Daemon:
+    def __init__(self, cfg: dict, dry_run: bool = False):
+        # Imported here so --help and config errors do not pay for onnxruntime.
+        from openwakeword import VAD
+        from openwakeword.model import Model
+
+        self.cfg = cfg
+        self.triggers = {t["name"]: t for t in cfg["triggers"]}
+        self.model = Model(
+            wakeword_models=[t["model"] for t in cfg["triggers"]],
+            inference_framework="onnx",
+            melspec_model_path=str(DATA_DIR / "melspectrogram.onnx"),
+            embedding_model_path=str(DATA_DIR / "embedding_model.onnx"),
+        )
+        self.vad = VAD(model_path=str(DATA_DIR / "silero_vad.onnx"))
+        self.mic = Microphone(cfg["audio"]["source"])
+        self.muted = False
+        self.dry_run = dry_run
+        self.streak = {name: 0 for name in self.triggers}
+        self.quiet_until = 0.0
+
+    def toggle_mute(self, *_):
+        self.muted = not self.muted
+        log.info("muted" if self.muted else "unmuted")
+        notify("Wake word muted" if self.muted else "Wake word listening")
+
+    def openwhispr(self, mode: str):
+        cmd = [*self.cfg["openwhispr"]["command"], TOGGLE_FLAGS[mode]]
+        log.debug("run %s", cmd)
+        # The second instance hands the flag to the running app and exits.
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def press_enter(self):
+        # KEY_ENTER down and up; ydotool 1.x takes raw keycodes.
+        subprocess.run(["ydotool", "key", "28:1", "28:0"], check=False, timeout=5,
+                       stdout=subprocess.DEVNULL)
+
+    def listen_until_silence(self, mode: str):
+        lc = self.cfg["listen"]
+        chunk_s = CHUNK / SAMPLE_RATE
+        start = time.monotonic()
+        speech = 0.0
+        silence = 0.0
+        self.vad.reset_states()
+        self.openwhispr(mode)
+
+        while True:
+            audio = self.mic.read()
+            elapsed = time.monotonic() - start
+            if self.muted:
+                log.info("muted mid-recording, stopping")
+                break
+            prob = self.vad.predict(audio, frame_size=640)
+            if elapsed < lc["grace"]:
+                continue
+            if prob >= lc["speech_threshold"]:
+                speech += chunk_s
+                silence = 0.0
+            else:
+                silence += chunk_s
+            if speech >= lc["min_speech"] and silence >= lc["silence"]:
+                log.info("speech ended after %.1fs", elapsed)
+                break
+            if speech < lc["min_speech"] and elapsed >= lc["no_speech_timeout"]:
+                log.info("no speech within %.0fs", lc["no_speech_timeout"])
+                break
+            if elapsed >= lc["max_length"]:
+                log.info("hit max_length %.0fs", lc["max_length"])
+                break
+
+        self.openwhispr(mode)
+
+    def handle(self, trig: dict, score: float):
+        log.info("%s (%.2f) -> %s%s", trig["name"], score, trig["action"],
+                 " (dry run)" if self.dry_run else "")
+        if self.dry_run:
+            pass
+        elif trig["action"] == "enter":
+            self.press_enter()
+        else:
+            self.listen_until_silence(trig["action"])
+        # Scores carry over between chunks; without a reset the same
+        # utterance can fire again once the cooldown ends.
+        self.model.reset()
+        self.streak = dict.fromkeys(self.streak, 0)
+        self.quiet_until = time.monotonic() + self.cfg["cooldown"]
+
+    def run(self):
+        signal.signal(signal.SIGUSR1, self.toggle_mute)
+        log.info("listening for %s", ", ".join(self.triggers))
+        while True:
+            audio = self.mic.read()
+            if self.muted:
+                continue
+            scores = self.model.predict(audio)
+            if time.monotonic() < self.quiet_until:
+                continue
+            # A trigger fires after `patience` chunks (80 ms each) in a row at
+            # or above its threshold; one loud frame is not a word.
+            fired = None
+            for name, trig in self.triggers.items():
+                score = scores.get(name, 0.0)
+                self.streak[name] = self.streak[name] + 1 if score >= trig["threshold"] else 0
+                if self.streak[name] >= trig["patience"] and (fired is None or score > fired[1]):
+                    fired = (trig, score)
+            if fired:
+                self.handle(*fired)
+
+
+def notify(text: str):
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "-a", "OpenWhispr wake word", "-t", "2000", text],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def send_mute_toggle() -> int:
+    return subprocess.run(["systemctl", "--user", "kill", "--signal=SIGUSR1",
+                           "--kill-whom=main", "openwhispr-wakeword.service"]).returncode
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("-c", "--config", type=Path, default=CONFIG_PATH)
+    ap.add_argument("-v", "--verbose", action="store_true", help="log every trigger score above 0.1")
+    ap.add_argument("-n", "--dry-run", action="store_true", help="log triggers without acting on them")
+    ap.add_argument("--toggle-mute", action="store_true", help="mute or unmute the running service")
+    args = ap.parse_args()
+
+    if args.toggle_mute:
+        return send_mute_toggle()
+
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(levelname)s %(message)s")
+    cfg = load_config(args.config)
+    daemon = Daemon(cfg, dry_run=args.dry_run)
+
+    if args.verbose:
+        predict = daemon.model.predict
+
+        def noisy_predict(audio):
+            scores = predict(audio)
+            for k, v in scores.items():
+                if v > 0.1:
+                    log.debug("score %s %.2f", k, v)
+            return scores
+
+        daemon.model.predict = noisy_predict
+
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        daemon.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        daemon.mic.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

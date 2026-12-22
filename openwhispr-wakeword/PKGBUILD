@@ -1,0 +1,50 @@
+# Contributor: shawly
+pkgname=openwhispr-wakeword
+pkgver=1.0.0
+pkgrel=1
+_v2c_commit=1339e891f74c0be949b02dfcd8d8b66b6bcd0870
+_oww_models=0.5.1
+pkgdesc="Starts OpenWhispr dictation on a spoken wake word"
+arch=('any')
+url="https://github.com/shawly/pkgbuilds"
+license=('ISC' 'MIT' 'Apache-2.0')
+depends=('python' 'python-numpy' 'python-openwakeword' 'libpulse' 'ydotool')
+optdepends=('openwhispr: the dictation app this triggers'
+            'libnotify: notification when muting and unmuting')
+
+# The daemon, unit and docs are the usr/ tree next to this PKGBUILD, laid out
+# exactly as installed. makepkg only ever looks for a local source entry by
+# its basename in the package directory, so only the models are in source=().
+source=("ok_claude-${_v2c_commit:0:7}.onnx::https://raw.githubusercontent.com/Eumaios1212/voice-to-claude/${_v2c_commit}/models/ok_claude.onnx"
+        "execute-${_v2c_commit:0:7}.onnx::https://raw.githubusercontent.com/Eumaios1212/voice-to-claude/${_v2c_commit}/models/execute.onnx"
+        "voice-to-claude-LICENSE-${_v2c_commit:0:7}::https://raw.githubusercontent.com/Eumaios1212/voice-to-claude/${_v2c_commit}/LICENSE"
+        "melspectrogram-${_oww_models}.onnx::https://github.com/dscripka/openWakeWord/releases/download/v${_oww_models}/melspectrogram.onnx"
+        "embedding_model-${_oww_models}.onnx::https://github.com/dscripka/openWakeWord/releases/download/v${_oww_models}/embedding_model.onnx"
+        "silero_vad-${_oww_models}.onnx::https://github.com/dscripka/openWakeWord/releases/download/v${_oww_models}/silero_vad.onnx")
+sha256sums=('64f5057fe980fa01d99bd118c6f8e026601638b56eb12c68f29c488f43cc5992'
+            '2a050a998c1e8e6e27c44f58be0619cd1d095a904a42bee4f0d91e3d23a9ad45'
+            '2ffa6e1f162cdbfcd72e6dcc14433e17c9885e73e5802078491c25a0b69c1b34'
+            'ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f'
+            '70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f'
+            'a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28')
+
+package() {
+  install -Dm755 "${startdir}/usr/bin/${pkgname}" "${pkgdir}/usr/bin/${pkgname}"
+  install -Dm644 "${startdir}/usr/lib/systemd/user/${pkgname}.service" \
+                 "${pkgdir}/usr/lib/systemd/user/${pkgname}.service"
+  install -Dm644 "${startdir}/usr/lib/modules-load.d/${pkgname}.conf" \
+                 "${pkgdir}/usr/lib/modules-load.d/${pkgname}.conf"
+
+  local models="${pkgdir}/usr/share/${pkgname}/models"
+  install -Dm644 "ok_claude-${_v2c_commit:0:7}.onnx" "${models}/ok_claude.onnx"
+  install -Dm644 "execute-${_v2c_commit:0:7}.onnx" "${models}/execute.onnx"
+  install -Dm644 "melspectrogram-${_oww_models}.onnx" "${models}/melspectrogram.onnx"
+  install -Dm644 "embedding_model-${_oww_models}.onnx" "${models}/embedding_model.onnx"
+  install -Dm644 "silero_vad-${_oww_models}.onnx" "${models}/silero_vad.onnx"
+
+  install -Dm644 "voice-to-claude-LICENSE-${_v2c_commit:0:7}" \
+                 "${pkgdir}/usr/share/licenses/${pkgname}/voice-to-claude-LICENSE"
+  install -Dm644 "${startdir}/README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm644 "${startdir}/config.toml.example" \
+                 "${pkgdir}/usr/share/doc/${pkgname}/config.toml.example"
+}
