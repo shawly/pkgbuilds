@@ -1,5 +1,5 @@
 pkgbase = openwhispr-wakeword
-	pkgdesc = Starts OpenWhispr dictation on a spoken wake word
+	pkgdesc = Starts OpenWhispr dictation in Claude Desktop on a spoken wake word
 	pkgver = 1.0.0
 	pkgrel = 1
 	url = https://github.com/shawly/pkgbuilds
@@ -12,6 +12,9 @@ pkgbase = openwhispr-wakeword
 	depends = python-openwakeword
 	depends = libpulse
 	depends = ydotool
+	depends = qt6-tools
+	depends = kwin
+	depends = plasma-workspace
 	optdepends = openwhispr: the dictation app this triggers
 	optdepends = libnotify: notification when muting and unmuting
 	source = ok_claude-1339e89.onnx::https://raw.githubusercontent.com/Eumaios1212/voice-to-claude/1339e891f74c0be949b02dfcd8d8b66b6bcd0870/models/ok_claude.onnx

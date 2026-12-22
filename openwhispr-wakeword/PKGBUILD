@@ -4,11 +4,14 @@ pkgver=1.0.0
 pkgrel=1
 _v2c_commit=1339e891f74c0be949b02dfcd8d8b66b6bcd0870
 _oww_models=0.5.1
-pkgdesc="Starts OpenWhispr dictation on a spoken wake word"
+pkgdesc="Starts OpenWhispr dictation in Claude Desktop on a spoken wake word"
 arch=('any')
 url="https://github.com/shawly/pkgbuilds"
 license=('ISC' 'MIT' 'Apache-2.0')
-depends=('python' 'python-numpy' 'python-openwakeword' 'libpulse' 'ydotool')
+# qt6-tools for qdbus6; KWin raises the target window and Klipper carries
+# the transcript, so this is tied to a Plasma session.
+depends=('python' 'python-numpy' 'python-openwakeword' 'libpulse' 'ydotool'
+         'qt6-tools' 'kwin' 'plasma-workspace')
 optdepends=('openwhispr: the dictation app this triggers'
             'libnotify: notification when muting and unmuting')
 
