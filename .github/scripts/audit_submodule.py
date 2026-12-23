@@ -19,6 +19,7 @@ next run flags the same commit again instead of silently accepting it.
 """
 
 import argparse
+import collections
 import dataclasses
 import glob
 import hashlib
@@ -222,6 +223,24 @@ def added_lines(diff):
     return [l[1:] for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
 
 
+def removed_lines(diff):
+    return [l[1:] for l in diff.splitlines() if l.startswith('-') and not l.startswith('---')]
+
+
+def new_pattern_hits(pattern, added_blob, removed_blob):
+    """
+    Matches of pattern that the diff adds rather than moves.
+
+    A reformat that rewrites `'curl'` as `curl` in a depends array removes a
+    line holding `curl` and adds another; counting both sides keeps that from
+    reading as a new network fetch, while any extra occurrence still counts.
+    """
+    norm = lambda m: re.sub(r'\s+', ' ', m.group(0).lower())
+    added = collections.Counter(norm(m) for m in pattern.finditer(added_blob))
+    removed = collections.Counter(norm(m) for m in pattern.finditer(removed_blob))
+    return [hit for hit, n in added.items() if n > removed[hit]]
+
+
 def extract_array_block(text, name):
     m = re.search(rf'{re.escape(name)}=\((.*?)\)', text, re.DOTALL)
     return m.group(1).strip() if m else None
@@ -345,12 +364,13 @@ def check_pkgbuild_diff(old_text, new_text, diff, changed_paths, trust_entry):
 
     added = added_lines(diff)
     added_blob = '\n'.join(added)
+    removed_blob = '\n'.join(removed_lines(diff))
 
-    m = _DANGEROUS_COMMANDS.search(added_blob)
-    if m:
+    hits = new_pattern_hits(_DANGEROUS_COMMANDS, added_blob, removed_blob)
+    if hits:
         findings.append(Finding(
             "diff.dangerous_command", BLOCK,
-            f"New line contains a network-fetch/exec pattern: {m.group(0)!r}",
+            f"New line contains a network-fetch/exec pattern: {', '.join(repr(h) for h in hits)}",
         ))
 
     m = _DANGEROUS_ENCODING.search(added_blob)
