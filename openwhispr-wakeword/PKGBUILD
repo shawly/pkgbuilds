@@ -1,7 +1,7 @@
 # Contributor: shawly
 pkgname=openwhispr-wakeword
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 _v2c_commit=1339e891f74c0be949b02dfcd8d8b66b6bcd0870
 _oww_models=0.5.1
 pkgdesc="Starts OpenWhispr dictation in Claude Desktop on a spoken wake word"
