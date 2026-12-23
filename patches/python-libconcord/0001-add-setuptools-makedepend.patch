@@ -1,0 +1,24 @@
+diff --git a/.SRCINFO b/.SRCINFO
+index 26818ff..f148308 100644
+--- a/.SRCINFO
++++ b/.SRCINFO
+@@ -5,6 +5,7 @@ pkgbase = python-libconcord
+ 	url = https://github.com/jaymzh/concordance/
+ 	arch = any
+ 	license = GPL3
++	makedepends = python-setuptools
+ 	depends = libconcord=1.5
+ 	depends = python
+ 	source = https://github.com/jaymzh/concordance/releases/download/v1.5/concordance-1.5.tar.bz2
+diff --git a/PKGBUILD b/PKGBUILD
+index 5b636ca..455b4f1 100644
+--- a/PKGBUILD
++++ b/PKGBUILD
+@@ -12,6 +12,7 @@ arch=('any')
+ url='https://github.com/jaymzh/concordance/'
+ license=('GPL3')
+ depends=('libconcord=1.5' 'python')
++makedepends=('python-setuptools')
+ source=("https://github.com/jaymzh/$_pkgsrcname/releases/download/v$pkgver/$_pkgsrcname-$pkgver.tar.bz2")
+ sha256sums=('6e4ecfc18b91586cc0c58e376a7e23a561cbd7e8756586e62d5d9450e1b42b25')
+ 
