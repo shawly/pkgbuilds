@@ -114,8 +114,8 @@
       "has_install_script": false,
       "install_sha256": null,
       "last_accepted_author_email": "therealgraysky AT proton DOT me",
-      "last_accepted_commit": "0fbf9bd6f3153401ecabfbd6c29488522ec9322e",
-      "last_accepted_pkgver": "r72345.d81c9184b1a-1",
+      "last_accepted_commit": "faf1f1b94889b7a35a0838d9eac0f6f8b6eb208c",
+      "last_accepted_pkgver": "r74857.773772157e6-1",
       "network_in_build": false,
       "source_hosts": [
         "ffmpeg.org",
