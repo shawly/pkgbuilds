@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,10 @@ INFO = "info"
 _SYSTEMD_DIRS = ('usr/lib/systemd/system/', 'etc/systemd/system/', 'usr/lib/systemd/user/')
 _HARD_BLOCK_DIRS = ('etc/profile.d/', 'etc/cron.', 'etc/sudoers.d/', 'usr/share/libalpm/hooks/')
 _META_ENTRIES = {'.', '.PKGINFO', '.INSTALL', '.MTREE', '.BUILDINFO', '.CHANGELOG'}
+
+# Markdown is documentation nothing executes, and bundled npm READMEs quote
+# install one-liners such as `curl -fsS https://dotenvx.sh/ | sh`.
+_YARA_SKIP_SUFFIXES = ('.md', '.markdown')
 
 _BASE_LIBS = frozenset({
     'libc.so.6', 'libm.so.6', 'libpthread.so.0', 'libdl.so.2', 'librt.so.1',
@@ -350,6 +355,80 @@ def run_clamav(extract_dir):
     ]
 
 
+def expand_asar(asar_path, dest_dir):
+    """
+    Unpack an Electron asar archive into dest_dir.
+
+    Layout: four little-endian uint32s (pickle size field, header pickle
+    size, payload size, JSON length), the JSON index, then file data from
+    8 + header pickle size. Entries marked "unpacked" already sit in
+    <archive>.unpacked on disk and links carry no data, so both are skipped.
+    """
+    with open(asar_path, 'rb') as fh:
+        head = fh.read(16)
+        if len(head) < 16:
+            raise ValueError("short asar header")
+        _, header_size, _, json_len = struct.unpack('<4I', head)
+        index = json.loads(fh.read(json_len))
+        base = 8 + header_size
+
+        def walk(node, rel):
+            for name, entry in node.get('files', {}).items():
+                # A crafted index must not write outside dest_dir.
+                if not name or '/' in name or '\\' in name or name in ('.', '..'):
+                    raise ValueError(f"unsafe asar entry name {name!r}")
+                path = os.path.join(rel, name)
+                if 'files' in entry:
+                    walk(entry, path)
+                    continue
+                if 'link' in entry or entry.get('unpacked'):
+                    continue
+                out = os.path.join(dest_dir, path)
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                fh.seek(base + int(entry['offset']))
+                remaining = int(entry['size'])
+                with open(out, 'wb') as dst:
+                    while remaining:
+                        chunk = fh.read(min(remaining, 1 << 20))
+                        if not chunk:
+                            raise ValueError(f"asar truncated in {path}")
+                        dst.write(chunk)
+                        remaining -= len(chunk)
+
+        walk(index, '')
+
+
+def yara_targets(extract_dir, work_dir):
+    """
+    Files to scan, and a map from each asar's unpack dir back to the archive.
+
+    An asar is scanned file by file, so its documentation can be skipped
+    like any other; one that fails to unpack is scanned whole, as before.
+    """
+    targets = []
+    unpacked = {}
+    for root, _, files in os.walk(extract_dir):
+        for name in files:
+            path = os.path.join(root, name)
+            if name.lower().endswith(_YARA_SKIP_SUFFIXES):
+                continue
+            if not name.endswith('.asar') or os.path.islink(path):
+                targets.append(path)
+                continue
+            dest = tempfile.mkdtemp(prefix='asar-', dir=work_dir)
+            try:
+                expand_asar(path, dest)
+            except (OSError, ValueError, KeyError, struct.error) as exc:
+                print(f"asar unpack failed for {path}, scanning it whole: {exc}", file=sys.stderr)
+                targets.append(path)
+                continue
+            unpacked[dest] = path
+            for sub_root, _, sub_files in os.walk(dest):
+                targets.extend(os.path.join(sub_root, f) for f in sub_files
+                               if not f.lower().endswith(_YARA_SKIP_SUFFIXES))
+    return targets, unpacked
+
+
 def run_yara(extract_dir, rules_dir):
     rule_files = sorted(glob.glob(os.path.join(rules_dir, '*.yar')))
     if not rule_files:
@@ -357,18 +436,31 @@ def run_yara(extract_dir, rules_dir):
     if shutil.which('yara') is None:
         return [Finding("artifact.yara_unavailable", REVIEW, "yara not installed; skipped")]
     findings = []
-    for rule_file in rule_files:
-        try:
-            result = subprocess.run(
-                ['yara', '-r', rule_file, extract_dir],
-                capture_output=True, text=True, timeout=300,
-            )
-        except subprocess.SubprocessError as exc:
-            findings.append(Finding("artifact.yara_error", REVIEW, f"yara failed on {rule_file}: {exc}"))
-            continue
-        for line in result.stdout.splitlines():
-            if line.strip():
-                findings.append(Finding("artifact.yara_hit", BLOCK, line.strip()))
+    with tempfile.TemporaryDirectory() as work_dir:
+        targets, unpacked = yara_targets(extract_dir, work_dir)
+        scan_list = os.path.join(work_dir, 'scan-list')
+        with open(scan_list, 'w') as fh:
+            fh.write(''.join(t + '\n' for t in targets))
+        for rule_file in rule_files:
+            try:
+                result = subprocess.run(
+                    ['yara', '--scan-list', rule_file, scan_list],
+                    capture_output=True, text=True, timeout=300,
+                )
+            except subprocess.SubprocessError as exc:
+                findings.append(Finding("artifact.yara_error", REVIEW, f"yara failed on {rule_file}: {exc}"))
+                continue
+            if result.returncode != 0:
+                findings.append(Finding("artifact.yara_error", REVIEW,
+                                        f"yara exited {result.returncode} on {rule_file}: {result.stderr.strip()}"))
+            for line in result.stdout.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                # Name a hit inside an asar as archive:member, not by temp path.
+                for dest, archive in unpacked.items():
+                    line = line.replace(dest + os.sep, archive + ':')
+                findings.append(Finding("artifact.yara_hit", BLOCK, line))
     return findings
 
 
