@@ -1,0 +1,95 @@
+--- a/PKGBUILD
++++ b/PKGBUILD
+@@ -54,17 +54,17 @@
+ 
+ _libdvdcss_version="1.6.0"
+ _libdvdnav_version="7.0.0"
+-_libdvdread_version="7.0.1"
++_libdvdread_version="7.1.1"
+ _ffmpeg_version="9.1"
+ _crossguid_version="ca1bf4b810e2d188d04cb6286f957008ee1b7681"
+ _fstrcmp_version="0.7.D001"
+-_flatbuffers_version="25.12.19"
++_flatbuffers_version="26.12.11"
+ _libudfread_version="1.2.0"
+ source=(
+   "git+https://github.com/xbmc/xbmc.git#branch=$_codename"
+   "https://mirrors.kodi.tv/build-deps/sources/libdvdcss-$_libdvdcss_version.tar.bz2"
+   "https://mirrors.kodi.tv/build-deps/sources/libdvdnav-$_libdvdnav_version.tar.bz2"
+-  "https://mirrors.kodi.tv/build-deps/sources/libdvdread-$_libdvdread_version.tar.bz2"
++  "https://mirrors.kodi.tv/build-deps/sources/libdvdread-$_libdvdread_version.tar.xz"
+   "https://ffmpeg.org/releases/ffmpeg-$_ffmpeg_version.tar.xz"
+   "https://mirrors.kodi.tv/build-deps/sources/crossguid-$_crossguid_version.tar.gz"
+   "https://mirrors.kodi.tv/build-deps/sources/fstrcmp-$_fstrcmp_version.tar.gz"
+@@ -74,7 +74,7 @@
+ noextract=(
+   "libdvdcss-$_libdvdcss_version.tar.bz2"
+   "libdvdnav-$_libdvdnav_version.tar.bz2"
+-  "libdvdread-$_libdvdread_version.tar.bz2"
++  "libdvdread-$_libdvdread_version.tar.xz"
+   "ffmpeg-$_ffmpeg_version.tar.xz"
+   "crossguid-$_crossguid_version.tar.gz"
+   "fstrcmp-$_fstrcmp_version.tar.gz"
+@@ -84,11 +84,11 @@
+ b2sums=('SKIP'
+         '12aad9e279e0b77950c16ddabe9c1f8fa03662f9ec5a0ef8d262f8d49e93b496b314dd8f773f7c11cdd03500349635bd99b35271c6e69fe1197905b6e8827cbe'
+         'f6e5cd2ae45d61392fa2c1c01dd0eb7bc1f0ab8d2fe5153f44107eaf3e12b78b96482ad3f54dd1cabb92cb456f204927f179f133f88f1598949438067516aca5'
+-        'b4d7f6e760100a55b96e412b0e36196f82c508c97a53f96f84013b5427a4add1ae7ae02db43dace6429b98f3bedf5baaf118219701255c1475c4505c021bbdf9'
++        'e3f44e2fad18fe61dd6d4dbd23fa62842384a5350cbc2fb69dde86e4f0d6e064d8dd5a4a2d58b5de2f143b0297d509d53c9ae39345542f1a4ecd9c99151349aa'
+         'ca772110962213e54c54f7f8d596b163bf6e68b5c900b72242a556de20d166c928dd962edaa5793b05bc79131d6be2a6577051d4f3470fe1adbd27f7f9ca4ff4'
+         '0f78a8ab5a420297f666b3b8156d499a9141ec25c049d4d2bb2ba594dc585abe211a149b83c605cce4f5530207231a065d5f3a87a0c969781de8c6381afa2527'
+         'a8b68fcb8613f0d30e5ff7b862b37408472162585ca71cdff328e3299ff50476fd265467bbd77b352b22bb88c590969044f74d91c5468475504568fd269fa69e'
+-        'd06cce5a2c715d2859823161bab0c5b24e20f8cb20d45df25e66a51872ada981c61aa0e64145fe0073bc7b3a0a009de622b19e188f6e951a1d50f00fe39a9292'
++        'af4cde18ade96799c4e9d48817533c332b0b0936ceea9c005a3e7219641b62ae156c3f61b732580cfd2067921d7e959916e98bc70ff7b7c41196d0e6e6ffa0f0'
+         '954caea7ae3cc91034ce1ba802e445f4989b9a75ec34b9373b523a312d7ed6296f14c32579edb5ef094379fbd1f48dd94d7dbc9a34ecdb263d765c23b63a81d4')
+ 
+ pkgver() {
+@@ -154,7 +154,7 @@
+     -DENABLE_INTERNAL_UDFREAD=ON
+     -DLIBDVDCSS_URL="$srcdir/libdvdcss-$_libdvdcss_version.tar.bz2"
+     -DLIBDVDNAV_URL="$srcdir/libdvdnav-$_libdvdnav_version.tar.bz2"
+-    -DLIBDVDREAD_URL="$srcdir/libdvdread-$_libdvdread_version.tar.bz2"
++    -DLIBDVDREAD_URL="$srcdir/libdvdread-$_libdvdread_version.tar.xz"
+     -DFFMPEG_URL="$srcdir/ffmpeg-$_ffmpeg_version.tar.xz"
+     -DCROSSGUID_URL="$srcdir/crossguid-$_crossguid_version.tar.gz"
+     -DFSTRCMP_URL="$srcdir/fstrcmp-$_fstrcmp_version.tar.gz"
+--- a/.SRCINFO
++++ b/.SRCINFO
+@@ -64,31 +64,31 @@
+ 	makedepends = libvdpau
+ 	noextract = libdvdcss-1.6.0.tar.bz2
+ 	noextract = libdvdnav-7.0.0.tar.bz2
+-	noextract = libdvdread-7.0.1.tar.bz2
++	noextract = libdvdread-7.1.1.tar.xz
+ 	noextract = ffmpeg-9.1.tar.xz
+ 	noextract = crossguid-ca1bf4b810e2d188d04cb6286f957008ee1b7681.tar.gz
+ 	noextract = fstrcmp-0.7.D001.tar.gz
+-	noextract = flatbuffers-25.12.19.tar.gz
++	noextract = flatbuffers-26.12.11.tar.gz
+ 	noextract = libudfread-1.2.0.tar.bz2
+ 	options = !lto
+ 	options = !debug
+ 	source = git+https://github.com/xbmc/xbmc.git#branch=master
+ 	source = https://mirrors.kodi.tv/build-deps/sources/libdvdcss-1.6.0.tar.bz2
+ 	source = https://mirrors.kodi.tv/build-deps/sources/libdvdnav-7.0.0.tar.bz2
+-	source = https://mirrors.kodi.tv/build-deps/sources/libdvdread-7.0.1.tar.bz2
++	source = https://mirrors.kodi.tv/build-deps/sources/libdvdread-7.1.1.tar.xz
+ 	source = https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+ 	source = https://mirrors.kodi.tv/build-deps/sources/crossguid-ca1bf4b810e2d188d04cb6286f957008ee1b7681.tar.gz
+ 	source = https://mirrors.kodi.tv/build-deps/sources/fstrcmp-0.7.D001.tar.gz
+-	source = https://mirrors.kodi.tv/build-deps/sources/flatbuffers-25.12.19.tar.gz
++	source = https://mirrors.kodi.tv/build-deps/sources/flatbuffers-26.12.11.tar.gz
+ 	source = https://mirrors.kodi.tv/build-deps/sources/libudfread-1.2.0.tar.bz2
+ 	b2sums = SKIP
+ 	b2sums = 12aad9e279e0b77950c16ddabe9c1f8fa03662f9ec5a0ef8d262f8d49e93b496b314dd8f773f7c11cdd03500349635bd99b35271c6e69fe1197905b6e8827cbe
+ 	b2sums = f6e5cd2ae45d61392fa2c1c01dd0eb7bc1f0ab8d2fe5153f44107eaf3e12b78b96482ad3f54dd1cabb92cb456f204927f179f133f88f1598949438067516aca5
+-	b2sums = b4d7f6e760100a55b96e412b0e36196f82c508c97a53f96f84013b5427a4add1ae7ae02db43dace6429b98f3bedf5baaf118219701255c1475c4505c021bbdf9
++	b2sums = e3f44e2fad18fe61dd6d4dbd23fa62842384a5350cbc2fb69dde86e4f0d6e064d8dd5a4a2d58b5de2f143b0297d509d53c9ae39345542f1a4ecd9c99151349aa
+ 	b2sums = ca772110962213e54c54f7f8d596b163bf6e68b5c900b72242a556de20d166c928dd962edaa5793b05bc79131d6be2a6577051d4f3470fe1adbd27f7f9ca4ff4
+ 	b2sums = 0f78a8ab5a420297f666b3b8156d499a9141ec25c049d4d2bb2ba594dc585abe211a149b83c605cce4f5530207231a065d5f3a87a0c969781de8c6381afa2527
+ 	b2sums = a8b68fcb8613f0d30e5ff7b862b37408472162585ca71cdff328e3299ff50476fd265467bbd77b352b22bb88c590969044f74d91c5468475504568fd269fa69e
+-	b2sums = d06cce5a2c715d2859823161bab0c5b24e20f8cb20d45df25e66a51872ada981c61aa0e64145fe0073bc7b3a0a009de622b19e188f6e951a1d50f00fe39a9292
++	b2sums = af4cde18ade96799c4e9d48817533c332b0b0936ceea9c005a3e7219641b62ae156c3f61b732580cfd2067921d7e959916e98bc70ff7b7c41196d0e6e6ffa0f0
+ 	b2sums = 954caea7ae3cc91034ce1ba802e445f4989b9a75ec34b9373b523a312d7ed6296f14c32579edb5ef094379fbd1f48dd94d7dbc9a34ecdb263d765c23b63a81d4
+ 
+ pkgname = kodi-git
